@@ -1,0 +1,189 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>3D 지구 지형</title>
+
+<!-- 단편(Phong) 셰이딩 -->
+<script id="vertex-shader" type="x-shader/x-vertex">
+attribute vec4 vPosition;
+attribute vec4 vNormal;
+attribute vec4 vColor;
+
+varying vec3 N, L, E;
+varying vec4 fColor;
+
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
+uniform vec4 lightPosition;
+
+void main()
+{
+    vec3 pos = (modelViewMatrix * vPosition).xyz;
+
+    // w가 0이면 방향만 있는 광원(태양)
+    if(lightPosition.w == 0.0) L = normalize(lightPosition.xyz);
+    else L = normalize(lightPosition.xyz - pos);
+
+    E = -pos;
+    N = normalize((modelViewMatrix * vNormal).xyz);
+    fColor = vColor;
+
+    gl_Position = projectionMatrix * modelViewMatrix * vPosition;
+}
+</script>
+
+<script id="fragment-shader" type="x-shader/x-fragment">
+precision mediump float;
+
+uniform vec4 lightAmbient;
+uniform vec4 lightDiffuse;
+uniform vec4 lightSpecular;
+uniform float shininess;
+
+varying vec3 N, L, E;
+varying vec4 fColor;
+
+void main()
+{
+    vec3 n = normalize(N);
+    vec3 l = normalize(L);
+    vec3 H = normalize(l + normalize(E));
+
+    // 재질 색은 정점마다 다르므로 여기서 광원 색과 곱함
+    vec4 material = vec4(fColor.rgb, 1.0);
+
+    vec4 ambient = lightAmbient * material;
+
+    float Kd = max(dot(l, n), 0.0);
+    vec4 diffuse = Kd * lightDiffuse * material;
+
+    // fColor.a 에 반사 정도를 넣어둠
+    float Ks = pow(max(dot(n, H), 0.0), shininess);
+    vec4 specular = Ks * fColor.a * lightSpecular;
+    if(dot(l, n) < 0.0) specular = vec4(0.0, 0.0, 0.0, 1.0);
+
+    gl_FragColor = ambient + diffuse + specular;
+    gl_FragColor.a = 1.0;
+}
+</script>
+
+<!-- 정점(Gouraud) 셰이딩 : 비교용 -->
+<script id="vertex-shader2" type="x-shader/x-vertex">
+attribute vec4 vPosition;
+attribute vec4 vNormal;
+attribute vec4 vColor;
+
+varying vec4 fColor;
+
+uniform mat4 modelViewMatrix;
+uniform mat4 projectionMatrix;
+uniform vec4 lightPosition;
+uniform vec4 lightAmbient;
+uniform vec4 lightDiffuse;
+uniform vec4 lightSpecular;
+uniform float shininess;
+
+void main()
+{
+    vec3 pos = (modelViewMatrix * vPosition).xyz;
+    vec3 L;
+    if(lightPosition.w == 0.0) L = normalize(lightPosition.xyz);
+    else L = normalize(lightPosition.xyz - pos);
+
+    vec3 E = normalize(-pos);
+    vec3 H = normalize(L + E);
+    vec3 N = normalize((modelViewMatrix * vNormal).xyz);
+
+    vec4 material = vec4(vColor.rgb, 1.0);
+    vec4 ambient = lightAmbient * material;
+    float Kd = max(dot(L, N), 0.0);
+    vec4 diffuse = Kd * lightDiffuse * material;
+    float Ks = pow(max(dot(N, H), 0.0), shininess);
+    vec4 specular = Ks * vColor.a * lightSpecular;
+    if(dot(L, N) < 0.0) specular = vec4(0.0, 0.0, 0.0, 1.0);
+
+    fColor = ambient + diffuse + specular;
+    fColor.a = 1.0;
+
+    gl_Position = projectionMatrix * modelViewMatrix * vPosition;
+}
+</script>
+
+<script id="fragment-shader2" type="x-shader/x-fragment">
+precision mediump float;
+varying vec4 fColor;
+void main()
+{
+    gl_FragColor = fColor;
+}
+</script>
+
+<script type="text/javascript" src="Common/webgl-utils.js"></script>
+<script type="text/javascript" src="Common/initShaders.js"></script>
+<script type="text/javascript" src="Common/MV.js"></script>
+<script type="text/javascript" src="elevation.js"></script>
+<script type="text/javascript" src="earth.js"></script>
+</head>
+
+<body>
+<table>
+<tr>
+<td valign="top">
+<canvas id="gl-canvas" width="640" height="640">
+Oops ... your browser doesn't support the HTML5 canvas element
+</canvas>
+</td>
+
+<td valign="top">
+<b>지형</b><br>
+고도 배율 0 <input id="heightSlider" type="range" min="0" max="20" step="1" value="5"> 20<br>
+해상도
+<select id="resMenu">
+  <option value="4">4도</option>
+  <option value="2">2도</option>
+  <option value="1" selected>1도</option>
+</select>
+<br><br>
+
+<b>회전</b><br>
+속도 0 <input id="speedSlider" type="range" min="0" max="2" step="0.1" value="0.3"> 2<br>
+<button id="dirButton">회전 방향 바꾸기</button>
+<button id="stopButton">정지 / 시작</button><br>
+<input id="tiltCheck" type="checkbox" checked> 자전축 23.5도 기울이기<br>
+<small>키보드 1: 방향, 2: 빠르게, 3: 느리게</small>
+<br><br>
+
+<b>카메라</b> (캔버스 드래그도 가능함)<br>
+radius 2 <input id="radiusSlider" type="range" min="2" max="8" step="0.1" value="4"> 8<br>
+theta -180 <input id="thetaSlider" type="range" min="-180" max="180" step="5" value="0"> 180<br>
+phi -80 <input id="phiSlider" type="range" min="-80" max="80" step="5" value="15"> 80<br>
+<br>
+
+<b>조명</b><br>
+태양 위치 0 <input id="sunSlider" type="range" min="0" max="360" step="5" value="300"> 360<br>
+<input id="sunCheck" type="checkbox"> 태양 위치 자동으로 움직이기<br>
+광원 색
+<select id="colorMenu">
+  <option>햇빛 (흰색)</option>
+  <option>노을 (주황)</option>
+  <option>달빛 (파랑)</option>
+</select><br>
+광원 세기 0 <input id="intensitySlider" type="range" min="0" max="2" step="0.1" value="1"> 2<br>
+주변광 0 <input id="ambientSlider" type="range" min="0" max="1" step="0.05" value="0.1"> 1<br>
+shininess 2 <input id="shininessSlider" type="range" min="2" max="100" step="2" value="40"> 100<br>
+광원 종류
+<select id="lightMenu">
+  <option>평행 광원 (w=0)</option>
+  <option>점 광원 (w=1)</option>
+</select><br>
+셰이딩
+<select id="shadingMenu">
+  <option>Phong (단편 조명)</option>
+  <option>Gouraud (정점 조명)</option>
+</select>
+</td>
+</tr>
+</table>
+</body>
+</html>
